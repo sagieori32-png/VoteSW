@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>תוצאות חיות</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  html,body{height:100%;overflow:hidden}
+  body{background:radial-gradient(1400px 800px at 85% -20%,#5b8cff26,transparent),radial-gradient(1000px 700px at -10% 120%,#22c3a620,transparent),var(--bg)}
+  .wrap{height:100vh;display:grid;grid-template-columns:1fr minmax(260px,22vw);grid-template-rows:auto 1fr;gap:3vh 3vw;padding:5vh 4vw}
+  h1{grid-column:1/-1;margin:0;font-size:clamp(2rem,4.2vw,4.2rem);font-weight:800;line-height:1.15}
+  .live{display:inline-flex;align-items:center;gap:8px;font-size:clamp(.9rem,1.1vw,1.2rem);color:var(--accent2);font-weight:600;margin-bottom:1.2vh}
+  .live i{width:10px;height:10px;border-radius:50%;background:var(--accent2);animation:pulse 1.6s infinite}
+  .live.closed{color:var(--danger)} .live.closed i{background:var(--danger);animation:none}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 #22c3a6aa}70%{box-shadow:0 0 0 14px #22c3a600}100%{box-shadow:0 0 0 0 #22c3a600}}
+  .bars{display:flex;flex-direction:column;justify-content:center;gap:3.2vh}
+  .b .lbl{display:flex;justify-content:space-between;align-items:baseline;font-size:clamp(1.1rem,2vw,2.2rem);font-weight:600;margin-bottom:1vh}
+  .b .lbl .n{font-variant-numeric:tabular-nums}
+  .b .lbl .pct{font-size:.75em;color:var(--muted);font-weight:400}
+  .b .track{height:clamp(22px,4.2vh,54px);background:#ffffff0d;border-radius:99px;overflow:hidden;position:relative}
+  .b .fill{height:100%;border-radius:99px;width:0;transition:width 1s cubic-bezier(.2,.9,.2,1);position:relative;overflow:hidden}
+  .b .fill::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,#ffffff33,transparent);transform:translateX(100%);animation:shine 2.8s infinite}
+  @keyframes shine{to{transform:translateX(-100%)}}
+  .b .crown{display:none;margin-inline-start:.4em}.b.leader .crown{display:inline}
+  .b .stat{display:inline-flex;gap:.6em;align-items:baseline;direction:ltr}
+  .b.flash .fill{filter:brightness(1.5);transition:width 1s cubic-bezier(.2,.9,.2,1),filter .6s}
+  aside{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3vh}
+  .donut{width:100%;max-width:22vw;aspect-ratio:1;position:relative}
+  .donut svg{width:100%;height:100%;transform:rotate(-90deg)}
+  .donut circle{transition:stroke-dasharray 1s,stroke-dashoffset 1s}
+  .donut .center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .total{font-size:clamp(2.5rem,5vw,6rem);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+  .qrbox{background:#fff;border-radius:16px;padding:10px;width:min(100%,14vw);text-align:center}
+  .qrbox img{width:100%;display:block}
+  .qrbox span{color:#111;font-weight:600;font-size:clamp(.8rem,1vw,1.1rem)}
+  .qrbox img{transition:opacity .15s}
+  .qrbar{height:4px;background:#e5e7eb;border-radius:4px;margin:6px 4px 4px;overflow:hidden}
+  .qrbar i{display:block;height:100%;background:var(--accent);width:100%}
+  .toast{position:fixed;bottom:4vh;left:50%;transform:translate(-50%,30px);opacity:0;background:var(--panel);border:1px solid var(--line);padding:12px 24px;border-radius:99px;font-size:1.2rem;transition:.4s}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  .fs{position:fixed;top:12px;left:12px;opacity:.15;padding:6px 10px}
+  .fs:hover{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1><div class="live" id="live"><i></i><span>הצבעה חיה</span></div><div id="q"></div></h1>
+  <div class="bars" id="bars"></div>
+  <aside>
+    <div class="donut"><svg viewBox="0 0 42 42" id="ring"></svg>
+      <div class="center"><div class="total" id="total">0</div><div class="muted">הצבעות</div></div></div>
+    <div class="qrbox"><img id="qr" alt=""><div class="qrbar" id="qrbar" hidden><i></i></div><span>סרקו להצבעה</span></div>
+  </aside>
+</div>
+<div class="toast" id="toast">🗳️ קול חדש התקבל</div>
+<button class="ghost fs" onclick="document.documentElement.requestFullscreen?.()">⛶</button>
+<script>
+const id=location.pathname.split('/').pop();
+const COLORS=['--c1','--c2','--c3','--c4','--c5','--c6','--c7','--c8'].map(v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim());
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=s=>document.getElementById(s);
+let prev=null,shownTotal=0;
+
+function animateTotal(to){
+  const from=shownTotal,start=performance.now();shownTotal=to;
+  const step=t=>{const k=Math.min(1,(t-start)/800);$('total').textContent=Math.round(from+(to-from)*(1-Math.pow(1-k,3)));if(k<1)requestAnimationFrame(step)};
+  requestAnimationFrame(step);
+}
+function render(d){
+  $('q').textContent=d.question;document.title=d.question;
+  $('live').className='live'+(d.status==='open'?'':' closed');
+  $('live').querySelector('span').textContent=d.status==='open'?'הצבעה חיה':'ההצבעה נסגרה';
+  const max=Math.max(...d.options.map(o=>o.count));
+  if(!$('bars').children.length||$('bars').children.length!==d.options.length){
+    $('bars').innerHTML=d.options.map((o,i)=>`<div class="b" data-id="${o.id}"><div class="lbl"><span>${esc(o.text)}<span class="crown">👑</span></span><span class="stat"><span class="pct">0%</span><span class="n">0</span></span></div><div class="track"><div class="fill" style="background:linear-gradient(90deg,${COLORS[i%8]}cc,${COLORS[i%8]})"></div></div></div>`).join('');
+  }
+  d.options.forEach((o,i)=>{
+    const el=$('bars').children[i];const pct=d.total?Math.round(o.count/d.total*100):0;
+    requestAnimationFrame(()=>el.querySelector('.fill').style.width=(max?o.count/max*100:0)+'%');
+    el.querySelector('.n').textContent=o.count;el.querySelector('.pct').textContent=pct+'%';
+    el.classList.toggle('leader',max>0&&o.count===max);
+    const old=prev?.options.find(x=>x.id===o.id);
+    if(old&&o.count>old.count){el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),700)}
+  });
+  // דונאט
+  const C=2*Math.PI*15.9;let off=0;
+  $('ring').innerHTML=`<circle cx="21" cy="21" r="15.9" fill="none" stroke="#ffffff10" stroke-width="4.2"/>`+
+    d.options.map((o,i)=>{const len=d.total?o.count/d.total*C:0;const s=`<circle cx="21" cy="21" r="15.9" fill="none" stroke="${COLORS[i%8]}" stroke-width="4.2" stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-off}"/>`;off+=len;return s}).join('');
+  if(prev&&d.total>prev.total){$('toast').classList.add('show');clearTimeout(window._t);window._t=setTimeout(()=>$('toast').classList.remove('show'),1800)}
+  animateTotal(d.total);prev=d;
+}
+(async()=>{
+  const r=await fetch('/api/display/'+id);const d=await r.json();
+  if(!r.ok){$('q').textContent=d.error||'שגיאה';return}
+  const es=new EventSource('/api/display/'+id+'/stream');
+  es.onmessage=e=>render(JSON.parse(e.data));
+  // QR מתחלף: נטען מחדש בדיוק ברגע החלפת הקוד
+  function showQr(x){
+    $('qr').src=x.qr; $('qrbar').hidden=!x.rotate;
+    if(x.rotate){const bar=$('qrbar').firstChild;bar.style.transition='none';bar.style.width='100%';
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{bar.style.transition=`width ${x.nextInMs}ms linear`;bar.style.width='0%'}));}
+    setTimeout(refreshQr,Math.max(200,x.nextInMs+50));
+  }
+  async function refreshQr(){
+    try{const r=await fetch('/api/display/'+id,{cache:'no-store'});if(r.ok)return showQr(await r.json())}catch(e){}
+    setTimeout(refreshQr,2000);
+  }
+  showQr(d);
+})();
+</script>
+</body>
+</html>

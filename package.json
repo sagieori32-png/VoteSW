@@ -1,0 +1,31 @@
+{
+  "name": "voting-system",
+  "version": "1.0.0",
+  "description": "מערכת הצבעה דיסקרטית עם QR מתחלף ותצוגה חיה",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "build:win": "npx @yao-pkg/pkg . -t node22-win-x64 -o dist/VotingSystem.exe"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4"
+  },
+  "bin": "server.js",
+  "pkg": {
+    "assets": [
+      "public/**/*"
+    ],
+    "targets": [
+      "node22-win-x64",
+      "node22-macos-arm64",
+      "node22-macos-x64"
+    ],
+    "outputPath": "dist"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "private": true
+}

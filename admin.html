@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>ניהול הצבעות</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  header{display:flex;justify-content:space-between;align-items:center;padding:18px 28px;border-bottom:1px solid var(--line)}
+  header h1{margin:0;font-size:1.3rem;font-weight:800}
+  main{display:grid;grid-template-columns:340px 1fr;gap:22px;padding:22px 28px;max-width:1400px;margin:auto}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .poll-item{padding:14px;border-radius:12px;border:1px solid var(--line);margin-bottom:10px;cursor:pointer;background:var(--panel2)}
+  .poll-item:hover,.poll-item.active{border-color:var(--accent)}
+  .poll-item b{display:block;margin-bottom:6px}
+  .opt-row{display:flex;gap:8px;margin-bottom:8px}
+  .opt-row button{padding:0 12px}
+  #login{max-width:380px;margin:12vh auto}
+  .detail-grid{display:grid;grid-template-columns:1fr 260px;gap:22px}
+  @media(max-width:1100px){.detail-grid{grid-template-columns:1fr}}
+  .qr img{width:100%;background:#fff;border-radius:12px;padding:8px}
+  .bar{margin:10px 0}
+  .bar .track{height:12px;background:var(--panel2);border-radius:99px;overflow:hidden}
+  .bar .fill{height:100%;border-radius:99px;transition:width .6s}
+  table{width:100%;border-collapse:collapse;font-size:.95rem}
+  th,td{text-align:right;padding:9px 8px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:400}
+  .lock{font-size:.85rem;color:var(--warn)}
+  .stat{font-size:2.4rem;font-weight:800}
+  input[readonly]{font-size:.85rem;direction:ltr}
+</style>
+</head>
+<body>
+<div id="setup" class="card" hidden style="max-width:420px;margin:12vh auto">
+  <h2 style="margin-top:0">👋 ברוכים הבאים</h2>
+  <p class="muted">זו ההפעלה הראשונה. בחרו סיסמת מנהל. תצטרכו אותה בכל כניסה לממשק הניהול.</p>
+  <input type="password" id="pw1" placeholder="סיסמה (6 תווים לפחות)" style="margin-bottom:8px">
+  <input type="password" id="pw2" placeholder="שוב את הסיסמה">
+  <p class="err" id="setupErr"></p>
+  <button id="setupBtn" style="width:100%">שמירה וכניסה</button>
+</div>
+
+<div id="login" class="card" hidden>
+  <h2 style="margin-top:0">🔒 כניסת מנהל</h2>
+  <input type="password" id="pw" placeholder="סיסמה" autofocus>
+  <p class="err" id="loginErr"></p>
+  <button id="loginBtn" style="width:100%">כניסה</button>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <h1>🗳️ ניהול הצבעות</h1>
+    <div class="row">
+      <span id="net" class="muted" style="font-size:.9rem"></span>
+      <button class="ghost" id="chpw">שינוי סיסמה</button>
+      <button class="ghost" id="logout">יציאה</button>
+    </div>
+  </header>
+  <main>
+    <section>
+      <div class="card" style="margin-bottom:22px">
+        <h3 style="margin-top:0">הצבעה חדשה</h3>
+        <textarea id="q" rows="2" placeholder="מה השאלה?"></textarea>
+        <p class="muted" style="margin:14px 0 8px">אפשרויות</p>
+        <div id="opts"></div>
+        <button class="ghost" id="addOpt" style="width:100%;margin-bottom:12px">+ אפשרות</button>
+        <label class="row" style="flex-wrap:nowrap;align-items:flex-start;margin-bottom:8px"><input type="checkbox" id="reqName" checked> לחייב הזנת שם (גלוי רק למנהל)</label>
+        <label class="row" style="flex-wrap:nowrap;align-items:flex-start;margin-bottom:14px"><input type="checkbox" id="rotate" checked> QR מתחלף כל כמה שניות (מונע הצבעה מרחוק)</label>
+        <p class="err" id="createErr"></p>
+        <button id="create" style="width:100%">יצירה והנפקת QR</button>
+      </div>
+      <h3>ההצבעות שלי</h3>
+      <div id="list"></div>
+    </section>
+    <section id="detail"><div class="card muted">בחרו הצבעה מהרשימה או צרו חדשה.</div></section>
+  </main>
+</div>
+
+<script>
+const COLORS=['--c1','--c2','--c3','--c4','--c5','--c6','--c7','--c8'].map(v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim());
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(url,opts={}){
+  const r=await fetch(url,{headers:{'Content-Type':'application/json'},...opts,body:opts.body?JSON.stringify(opts.body):undefined});
+  const j=await r.json().catch(()=>({}));
+  if(r.status===401&&!url.includes('login')){showLogin();throw new Error('401')}
+  if(!r.ok)throw new Error(j.error||'שגיאה');
+  return j;
+}
+let current=null, es=null;
+
+function showLogin(){$('#login').hidden=false;$('#app').hidden=true;$('#setup').hidden=true}
+async function init(){
+  const me=await api('/api/admin/me');
+  if(me.setup){
+    $('#setup').hidden=false;$('#login').hidden=true;$('#app').hidden=true;
+    if(me.hosted){$('#setup').innerHTML='<h2 style="margin-top:0">⚙️ חסרה סיסמת מנהל</h2><p class="muted">ב-Render: נכנסים לשירות, Environment, ומוסיפים משתנה בשם ADMIN_PASSWORD עם הסיסמה שבחרתם. אחרי השמירה המערכת תעלה מחדש תוך דקה.</p>';return}
+    if(!me.setupAllowed){$('#setupErr').textContent='את הסיסמה הראשונה קובעים מהמחשב שמריץ את המערכת.';$('#setupBtn').disabled=true}
+    return;
+  }
+  if(!me.admin)return showLogin();
+  $('#setup').hidden=true;$('#login').hidden=true;$('#app').hidden=false;
+  const net=m=>$('#net').innerHTML=m.internet?'<span style="color:var(--accent2)">🌐 מחובר לאינטרנט: אפשר להצביע גם מרשת סלולרית</span>':m.network?'📶 המצביעים צריכים להיות על אותה רשת Wi-Fi כמו המחשב':'<span style="color:var(--warn)">⚠️ המחשב לא מחובר לרשת</span>';
+  net(me);clearInterval(window._net);window._net=setInterval(async()=>{try{const m=await api('/api/admin/me');net(m);if(m.internet)clearInterval(window._net)}catch(e){}},4000);
+  resetForm();loadList();
+  if(es)es.close();
+  es=new EventSource('/api/admin/stream');
+  es.onmessage=e=>{const {pollId}=JSON.parse(e.data);loadList();if(pollId===current)loadDetail(current,true)};
+}
+$('#loginBtn').onclick=async()=>{
+  try{await api('/api/admin/login',{method:'POST',body:{password:$('#pw').value}});$('#loginErr').textContent='';init()}
+  catch(e){$('#loginErr').textContent=e.message}
+};
+$('#setupBtn').onclick=async()=>{
+  if($('#pw1').value!==$('#pw2').value)return $('#setupErr').textContent='הסיסמאות לא תואמות';
+  try{await api('/api/admin/setup',{method:'POST',body:{password:$('#pw1').value}});init()}
+  catch(e){$('#setupErr').textContent=e.message}
+};
+$('#pw2').onkeydown=e=>{if(e.key==='Enter')$('#setupBtn').click()};
+$('#chpw').onclick=async()=>{
+  const pw=prompt('סיסמה חדשה (6 תווים לפחות):');if(!pw)return;
+  try{await api('/api/admin/password',{method:'POST',body:{password:pw}});alert('הסיסמה עודכנה')}catch(e){alert(e.message)}
+};
+$('#pw').onkeydown=e=>{if(e.key==='Enter')$('#loginBtn').click()};
+$('#logout').onclick=async()=>{await api('/api/admin/logout',{method:'POST'});location.reload()};
+
+function addOpt(v=''){
+  const d=document.createElement('div');d.className='opt-row';
+  d.innerHTML=`<input type="text" placeholder="אפשרות" value="${esc(v)}"><button class="ghost" title="הסרה">✕</button>`;
+  d.querySelector('button').onclick=()=>d.remove();
+  $('#opts').appendChild(d);
+}
+function resetForm(){$('#q').value='';$('#opts').innerHTML='';addOpt();addOpt()}
+$('#addOpt').onclick=()=>addOpt();
+$('#create').onclick=async()=>{
+  try{
+    const options=[...document.querySelectorAll('#opts input')].map(i=>i.value);
+    const {id}=await api('/api/admin/polls',{method:'POST',body:{question:$('#q').value,options,requireName:$('#reqName').checked,rotate:$('#rotate').checked}});
+    $('#createErr').textContent='';resetForm();await loadList();loadDetail(id);
+  }catch(e){$('#createErr').textContent=e.message}
+};
+
+async function loadList(){
+  const polls=await api('/api/admin/polls');
+  $('#list').innerHTML=polls.length?polls.map(p=>`
+    <div class="poll-item ${p.id===current?'active':''}" data-id="${p.id}">
+      <b>${esc(p.question)}</b>
+      <div class="row muted"><span class="pill ${p.status}">${p.status==='open'?'פתוחה':'סגורה'}</span> ${p.total} מצביעים</div>
+    </div>`).join(''):'<p class="muted">עדיין אין הצבעות.</p>';
+  document.querySelectorAll('.poll-item').forEach(el=>el.onclick=()=>loadDetail(el.dataset.id));
+}
+
+async function loadDetail(id,quiet){
+  current=id;
+  if(!quiet)document.querySelectorAll('.poll-item').forEach(el=>el.classList.toggle('active',el.dataset.id===id));
+  const p=await api('/api/admin/polls/'+id);
+  const max=Math.max(1,...p.options.map(o=>o.count));
+  $('#detail').innerHTML=`
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">${esc(p.question)}</h2>
+      <span class="pill ${p.status}">${p.status==='open'?'פתוחה להצבעה':'סגורה'}</span>
+    </div>
+    <div class="detail-grid" style="margin-top:20px">
+      <div>
+        <div class="row" style="gap:30px;margin-bottom:10px">
+          <div><div class="stat">${p.total}</div><div class="muted">הצבעות</div></div>
+        </div>
+        ${p.options.map((o,i)=>{const pct=p.total?Math.round(o.count/p.total*100):0;return`
+          <div class="bar"><div class="row" style="justify-content:space-between"><span>${esc(o.text)}</span><span class="muted">${o.count} · ${pct}%</span></div>
+          <div class="track"><div class="fill" style="width:${o.count/max*100}%;background:${COLORS[i%8]}"></div></div></div>`}).join('')}
+        <div class="row" style="margin-top:22px">
+          <a href="${p.displayUrl}" target="_blank"><button>🖥️ פתיחת מסך תצוגה</button></a>
+          <button class="ghost" id="toggle">${p.status==='open'?'⏸ סגירת ההצבעה':'▶ פתיחה מחדש'}</button>
+          <button class="ghost" id="regen">🔄 QR חדש</button>
+          <button class="danger" id="reset">איפוס קולות</button>
+          <button class="danger" id="del">מחיקה</button>
+        </div>
+      </div>
+      <div class="qr">
+      ${p.rotate?`
+        <div class="card" style="background:var(--panel2);text-align:center">
+          <div style="font-size:2.5rem">🔁</div>
+          <b>QR מתחלף כל ${p.rotateSeconds} שניות</b>
+          <p class="muted" style="font-size:.9rem">הקוד מוצג רק במסך התצוגה. צילום או קישור שהועבר החוצה מפסיק לעבוד תוך שניות.</p>
+          <button class="ghost" id="rot" style="width:100%">מעבר ל-QR קבוע</button>
+        </div>`:`
+        <img src="${p.qr}" alt="QR">
+        <input type="text" readonly value="${esc(p.voteUrl)}" onclick="this.select()" style="margin-top:8px">
+        <div class="row" style="margin-top:8px">
+          <a download="qr-${p.id}.png" href="${p.qr}"><button class="ghost">הורדת QR</button></a>
+          <button class="ghost" id="copy">העתקת קישור</button>
+        </div>
+        <button class="ghost" id="rot" style="width:100%;margin-top:8px">🔁 מעבר ל-QR מתחלף</button>`}
+      </div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:22px">
+    <div class="row" style="justify-content:space-between">
+      <h3 style="margin:0">מי הצביע</h3>
+      <span class="lock">🔒 גלוי למנהל בלבד – לא מוצג במסך התצוגה ולא למצביעים</span>
+    </div>
+    ${p.voters.length?`<table style="margin-top:12px"><thead><tr><th>#</th><th>שם</th><th>בחירה</th><th>שעה</th><th>IP</th></tr></thead><tbody>
+      ${p.voters.map((v,i)=>`<tr><td class="muted">${p.voters.length-i}</td><td>${esc(v.name)}</td><td>${esc(v.option)}</td><td class="muted">${new Date(v.at).toLocaleString('he-IL')}</td><td class="muted" dir="ltr">${esc(v.ip||'')}</td></tr>`).join('')}
+    </tbody></table>`:'<p class="muted">עדיין לא הצביעו.</p>'}
+    ${p.voters.length?'<button class="ghost" id="csv" style="margin-top:14px">ייצוא ל-CSV</button>':''}
+  </div>`;
+  const patch=b=>api('/api/admin/polls/'+id,{method:'PATCH',body:b}).then(()=>{loadList();loadDetail(id,true)});
+  $('#toggle').onclick=()=>patch({status:p.status==='open'?'closed':'open'});
+  $('#regen').onclick=()=>confirm('להנפיק QR חדש? הקוד הישן יפסיק לעבוד.')&&patch({regenerateQr:true});
+  $('#reset').onclick=()=>confirm('למחוק את כל הקולות בהצבעה הזו?')&&patch({reset:true});
+  $('#del').onclick=async()=>{if(!confirm('למחוק את ההצבעה לצמיתות?'))return;await api('/api/admin/polls/'+id,{method:'DELETE'});current=null;$('#detail').innerHTML='<div class="card muted">ההצבעה נמחקה.</div>';loadList()};
+  if($('#copy'))$('#copy').onclick=()=>navigator.clipboard.writeText(p.voteUrl);
+  $('#rot').onclick=()=>patch({rotate:!p.rotate});
+  const csvBtn=$('#csv');
+  if(csvBtn)csvBtn.onclick=()=>{
+    const rows=[['שם','בחירה','זמן','IP'],...p.voters.map(v=>[v.name,v.option,new Date(v.at).toLocaleString('he-IL'),v.ip||''])];
+    const csv='﻿'+rows.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=`voters-${id}.csv`;a.click();
+  };
+}
+init();
+</script>
+</body>
+</html>

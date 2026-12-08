@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="robots" content="noindex">
+<title>הצבעה</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  body{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:18px;
+    background:radial-gradient(1200px 600px at 80% -10%,#5b8cff22,transparent),radial-gradient(900px 500px at 0% 110%,#22c3a61c,transparent),var(--bg)}
+  .card{width:100%;max-width:460px}
+  h1{font-size:1.5rem;margin:0 0 6px;line-height:1.35}
+  .opt{display:flex;align-items:center;gap:12px;padding:15px 16px;border:1.5px solid var(--line);border-radius:12px;margin:10px 0;cursor:pointer;background:var(--panel2);transition:.15s;font-size:1.05rem}
+  .opt input{display:none}
+  .opt .dot{width:20px;height:20px;border-radius:50%;border:2px solid var(--muted);flex:none;transition:.15s}
+  .opt.sel{border-color:var(--accent);background:#5b8cff18}
+  .opt.sel .dot{border-color:var(--accent);background:var(--accent);box-shadow:inset 0 0 0 3px var(--panel2)}
+  #submit{width:100%;padding:14px;font-size:1.1rem;margin-top:8px}
+  .center{text-align:center}
+  .big{font-size:3.5rem;margin:4px 0}
+  .note{font-size:.85rem;margin-top:14px}
+</style>
+</head>
+<body>
+<div class="card" id="box"><p class="muted center">טוען…</p></div>
+<script>
+const token=location.pathname.split('/').pop();
+const box=document.getElementById('box');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const msg=(icon,title,sub='')=>box.innerHTML=`<div class="center"><div class="big">${icon}</div><h1>${title}</h1><p class="muted">${sub}</p></div>`;
+const done=()=>msg('✅','תודה, הקול נקלט','ההצבעה שלך נשמרה באופן דיסקרטי.');
+
+// הקוד המתחלף מה-QR מוחלף בכרטיס זמני, והקישור נוקה כדי שלא יהיה שימושי להעברה
+const qs=new URLSearchParams(location.search);const code=qs.get('c');
+if(code)history.replaceState(null,'',location.pathname);
+const TK='tk_'+token;
+(async()=>{
+  const r=await fetch('/api/vote/'+token+(code?'?c='+encodeURIComponent(code):''),{headers:{'x-ticket':sessionStorage.getItem(TK)||''}});const p=await r.json();
+  if(r.status===403&&p.expired)return msg('📷','סרקו את הקוד שעל המסך','הקישור הזה כבר לא בתוקף. ההצבעה אפשרית רק בסריקת ה-QR המוצג באולם.');
+  if(!r.ok)return msg('⚠️',p.error||'שגיאה');
+  if(p.ticket)sessionStorage.setItem(TK,p.ticket);
+  if(p.alreadyVoted)return done();
+  if(p.status!=='open')return msg('⏸','ההצבעה סגורה כרגע');
+  box.innerHTML=`
+    <p class="muted" style="margin:0 0 4px">🗳️ הצבעה</p>
+    <h1>${esc(p.question)}</h1>
+    ${p.requireName?`<input type="text" id="name" placeholder="שם מלא" autocomplete="name" style="margin:16px 0 4px">`:''}
+    <div id="opts">${p.options.map(o=>`<label class="opt" data-id="${o.id}"><span class="dot"></span>${esc(o.text)}</label>`).join('')}</div>
+    <p class="err" id="err"></p>
+    <button id="submit" disabled>שליחת הצבעה</button>
+    <p class="muted note center">🔒 ההצבעה דיסקרטית: שמך ובחירתך אינם מוצגים במסך ולא למשתתפים אחרים.</p>`;
+  let sel=null;
+  document.querySelectorAll('.opt').forEach(el=>el.onclick=()=>{
+    document.querySelectorAll('.opt').forEach(x=>x.classList.remove('sel'));el.classList.add('sel');sel=el.dataset.id;
+    document.getElementById('submit').disabled=false;
+  });
+  document.getElementById('submit').onclick=async e=>{
+    e.target.disabled=true;
+    const name=document.getElementById('name')?.value||'';
+    const r=await fetch('/api/vote/'+token,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({optionId:sel,name,ticket:p.ticket})});
+    const j=await r.json();
+    if(r.ok){sessionStorage.removeItem(TK);return done()}
+    if(j.expired)return msg('⏱️','פג הזמן להצבעה','סרקו שוב את ה-QR שעל המסך.');
+    document.getElementById('err').textContent=j.error||'שגיאה';e.target.disabled=false;
+  };
+})();
+</script>
+</body>
+</html>

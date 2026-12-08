@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: voting-system
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /api/admin/me
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # סיסמת המנהל – Render ישאל אותה בזמן ההתקנה
+      - key: ADMIN_PASSWORD
+        sync: false
+      # כתובת מסד הנתונים מ-Neon – Render ישאל אותה בזמן ההתקנה
+      - key: DATABASE_URL
+        sync: false

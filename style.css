@@ -1,0 +1,23 @@
+@import url('https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;600;800&display=swap');
+:root{
+  --bg:#0d1117;--panel:#161b26;--panel2:#1e2533;--line:#2a3345;--text:#e8ecf3;--muted:#8b95a8;
+  --accent:#5b8cff;--accent2:#22c3a6;--danger:#ef5b6b;--warn:#f2b84b;--radius:14px;
+  --c1:#5b8cff;--c2:#22c3a6;--c3:#f2b84b;--c4:#ef6b8a;--c5:#a07cf6;--c6:#4fc3e8;--c7:#f28c4b;--c8:#9ccc65;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:Heebo,system-ui,Arial,sans-serif}
+a{color:var(--accent)}
+button,input,textarea{font:inherit;color:inherit}
+button{background:var(--accent);border:0;color:#fff;padding:10px 18px;border-radius:10px;cursor:pointer;font-weight:600}
+button.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
+button.danger{background:transparent;border:1px solid var(--danger);color:var(--danger)}
+button:disabled{opacity:.5;cursor:default}
+input[type=text],input[type=password],textarea{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:11px 13px;outline:none}
+input:focus,textarea:focus{border-color:var(--accent)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:22px}
+.muted{color:var(--muted)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:.8rem;font-weight:600}
+.pill.open{background:#22c3a622;color:var(--accent2)}
+.pill.closed{background:#ef5b6b22;color:var(--danger)}
+.err{color:var(--danger);min-height:1.3em;font-size:.95rem}

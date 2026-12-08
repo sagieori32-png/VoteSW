@@ -1,0 +1,5 @@
+node_modules/
+dist/
+voting-data.json
+voting-data.json.tmp
+.env
