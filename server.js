@@ -38,6 +38,7 @@ async function loadData() {
     db = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
   }
   db.polls ||= [];
+  if (db.polls.map(migrate).some(Boolean)) save();
 }
 let saveTimer = null, saving = Promise.resolve();
 function save() {
@@ -150,13 +151,26 @@ setInterval(() => { const n = Date.now(); for (const [k, v] of tickets) if (v.ex
 const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 // תוצאות ציבוריות – בלי שמות
-function publicResults(p) {
-  const counts = p.options.map((o) => ({ id: o.id, text: o.text, count: 0 }));
-  for (const v of p.votes) {
-    const c = counts.find((x) => x.id === v.optionId);
-    if (c) c.count++;
+// הצבעה חשאית: שומרים רק ספירה לכל אפשרות (tally) ורשימת משתתפים נפרדת.
+// אין שום רשומה שמקשרת בין שם לבחירה.
+function migrate(p) {
+  p.tally ||= {};
+  p.participants ||= [];
+  if (Array.isArray(p.votes)) {
+    // המרה מגרסה קודמת: מפרידים ומוחקים את הקישור בין שם להצבעה
+    for (const v of p.votes) {
+      p.tally[v.optionId] = (p.tally[v.optionId] || 0) + 1;
+      p.participants.push({ voterId: v.voterId, name: v.name, at: v.at, ip: v.ip });
+    }
+    delete p.votes;
+    return true;
   }
-  return { id: p.id, question: p.question, status: p.status, total: p.votes.length, options: counts };
+  return false;
+}
+function publicResults(p) {
+  const options = p.options.map((o) => ({ id: o.id, text: o.text, count: p.tally[o.id] || 0 }));
+  const total = options.reduce((a, o) => a + o.count, 0);
+  return { id: p.id, question: p.question, status: p.status, total, options };
 }
 
 // ---------- עדכונים חיים (SSE) ----------
@@ -293,7 +307,8 @@ app.post('/api/admin/polls', requireAdmin, (req, res) => {
     secret: rid(16),
     status: 'open',
     createdAt: Date.now(),
-    votes: [],
+    tally: {},
+    participants: [],
   };
   db.polls.push(p); save();
   res.json({ id: p.id });
@@ -304,7 +319,6 @@ app.get('/api/admin/polls/:id', requireAdmin, async (req, res) => {
   if (!p) return res.status(404).json({ error: 'לא נמצא' });
   const voteUrl = `${baseUrl(req)}/v/${p.token}`;
   const qr = p.rotate ? null : await QRCode.toDataURL(voteUrl, { width: 600, margin: 2, errorCorrectionLevel: 'M' });
-  const optText = Object.fromEntries(p.options.map((o) => [o.id, o.text]));
   res.json({
     ...publicResults(p),
     requireName: p.requireName,
@@ -314,7 +328,7 @@ app.get('/api/admin/polls/:id', requireAdmin, async (req, res) => {
     voteUrl,
     displayUrl: `/display/${p.id}`,
     qr,
-    voters: p.votes.map((v) => ({ name: v.name, option: optText[v.optionId], at: v.at, ip: v.ip })).reverse(),
+    voters: p.participants.map((v) => ({ name: v.name, at: v.at, ip: v.ip })).reverse(),
   });
 });
 
@@ -324,7 +338,7 @@ app.patch('/api/admin/polls/:id', requireAdmin, (req, res) => {
   if (['open', 'closed'].includes(req.body.status)) p.status = req.body.status;
   if (typeof req.body.rotate === 'boolean') p.rotate = req.body.rotate;
   if (req.body.regenerateQr) { p.token = rid(16); p.secret = rid(16); } // ה־QR הישן מפסיק לעבוד
-  if (req.body.reset) p.votes = [];
+  if (req.body.reset) { p.tally = {}; p.participants = []; }
   save(); broadcast(p); adminBroadcast(p);
   res.json({ ok: true });
 });
@@ -347,7 +361,7 @@ app.get('/api/vote/:token', (req, res) => {
   const p = findByToken(req.params.token);
   if (!p) return res.status(404).json({ error: 'קוד ההצבעה אינו בתוקף' });
   const voterId = getCookie(req, 'vid_' + p.id);
-  const alreadyVoted = !!(voterId && p.votes.some((v) => v.voterId === voterId));
+  const alreadyVoted = !!(voterId && p.participants.some((v) => v.voterId === voterId));
   let ticket = null;
   if (p.rotate && !alreadyVoted) {
     const t = req.get('x-ticket');
@@ -377,11 +391,12 @@ app.post('/api/vote/:token', (req, res) => {
 
   const cookieName = 'vid_' + p.id;
   let voterId = getCookie(req, cookieName);
-  if (voterId && p.votes.some((v) => v.voterId === voterId)) return res.status(409).json({ error: 'כבר הצבעת מהמכשיר הזה' });
-  if (name && p.votes.some((v) => norm(v.name) === norm(name))) return res.status(409).json({ error: 'השם הזה כבר הצביע' });
+  if (voterId && p.participants.some((v) => v.voterId === voterId)) return res.status(409).json({ error: 'כבר הצבעת מהמכשיר הזה' });
+  if (name && p.participants.some((v) => norm(v.name) === norm(name))) return res.status(409).json({ error: 'השם הזה כבר הצביע' });
 
   voterId = rid(12);
-  p.votes.push({ voterId, name: name || 'ללא שם', optionId: opt.id, at: Date.now(), ip: clientIp(req) });
+  p.participants.push({ voterId, name: name || 'ללא שם', at: Date.now(), ip: clientIp(req) });
+  p.tally[opt.id] = (p.tally[opt.id] || 0) + 1;
   if (p.rotate) tickets.delete(req.body.ticket); // כרטיס חד-פעמי
   save(); broadcast(p); adminBroadcast(p);
   res.set('Set-Cookie', `${cookieName}=${voterId}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${180 * 86400}${req.secure || HOSTED ? '; Secure' : ''}`);
