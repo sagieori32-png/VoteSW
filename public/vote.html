@@ -48,7 +48,7 @@ const TK='tk_'+token;
     <div id="opts">${p.options.map(o=>`<label class="opt" data-id="${o.id}"><span class="dot"></span>${esc(o.text)}</label>`).join('')}</div>
     <p class="err" id="err"></p>
     <button id="submit" disabled>שליחת הצבעה</button>
-    <p class="muted note center">🔒 ההצבעה דיסקרטית: שמך ובחירתך אינם מוצגים במסך ולא למשתתפים אחרים.</p>`;
+    <p class="muted note center">🔒 ההצבעה חשאית: השם נרשם רק כדי לתעד שהצבעת. הבחירה שלך לא נשמרת לצד השם, ואף אחד, גם לא המנהל, לא יכול לדעת מה בחרת.</p>`;
   let sel=null;
   document.querySelectorAll('.opt').forEach(el=>el.onclick=()=>{
     document.querySelectorAll('.opt').forEach(x=>x.classList.remove('sel'));el.classList.add('sel');sel=el.dataset.id;

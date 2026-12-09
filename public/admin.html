@@ -64,7 +64,7 @@
         <p class="muted" style="margin:14px 0 8px">אפשרויות</p>
         <div id="opts"></div>
         <button class="ghost" id="addOpt" style="width:100%;margin-bottom:12px">+ אפשרות</button>
-        <label class="row" style="flex-wrap:nowrap;align-items:flex-start;margin-bottom:8px"><input type="checkbox" id="reqName" checked> לחייב הזנת שם (גלוי רק למנהל)</label>
+        <label class="row" style="flex-wrap:nowrap;align-items:flex-start;margin-bottom:8px"><input type="checkbox" id="reqName" checked> לחייב הזנת שם (לתיעוד מי הצביע. הבחירה עצמה נשארת חשאית)</label>
         <label class="row" style="flex-wrap:nowrap;align-items:flex-start;margin-bottom:14px"><input type="checkbox" id="rotate" checked> QR מתחלף כל כמה שניות (מונע הצבעה מרחוק)</label>
         <p class="err" id="createErr"></p>
         <button id="create" style="width:100%">יצירה והנפקת QR</button>
@@ -198,10 +198,10 @@ async function loadDetail(id,quiet){
   <div class="card" style="margin-top:22px">
     <div class="row" style="justify-content:space-between">
       <h3 style="margin:0">מי הצביע</h3>
-      <span class="lock">🔒 גלוי למנהל בלבד – לא מוצג במסך התצוגה ולא למצביעים</span>
+      <span class="lock">🔒 רשימת משתתפים בלבד. מה כל אחד בחר לא נשמר בשום מקום</span>
     </div>
-    ${p.voters.length?`<table style="margin-top:12px"><thead><tr><th>#</th><th>שם</th><th>בחירה</th><th>שעה</th><th>IP</th></tr></thead><tbody>
-      ${p.voters.map((v,i)=>`<tr><td class="muted">${p.voters.length-i}</td><td>${esc(v.name)}</td><td>${esc(v.option)}</td><td class="muted">${new Date(v.at).toLocaleString('he-IL')}</td><td class="muted" dir="ltr">${esc(v.ip||'')}</td></tr>`).join('')}
+    ${p.voters.length?`<table style="margin-top:12px"><thead><tr><th>#</th><th>שם</th><th>שעה</th><th>IP</th></tr></thead><tbody>
+      ${p.voters.map((v,i)=>`<tr><td class="muted">${p.voters.length-i}</td><td>${esc(v.name)}</td><td class="muted">${new Date(v.at).toLocaleString('he-IL')}</td><td class="muted" dir="ltr">${esc(v.ip||'')}</td></tr>`).join('')}
     </tbody></table>`:'<p class="muted">עדיין לא הצביעו.</p>'}
     ${p.voters.length?'<button class="ghost" id="csv" style="margin-top:14px">ייצוא ל-CSV</button>':''}
   </div>`;
@@ -214,7 +214,7 @@ async function loadDetail(id,quiet){
   $('#rot').onclick=()=>patch({rotate:!p.rotate});
   const csvBtn=$('#csv');
   if(csvBtn)csvBtn.onclick=()=>{
-    const rows=[['שם','בחירה','זמן','IP'],...p.voters.map(v=>[v.name,v.option,new Date(v.at).toLocaleString('he-IL'),v.ip||''])];
+    const rows=[['שם','זמן','IP'],...p.voters.map(v=>[v.name,new Date(v.at).toLocaleString('he-IL'),v.ip||''])];
     const csv='﻿'+rows.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=`voters-${id}.csv`;a.click();
   };
