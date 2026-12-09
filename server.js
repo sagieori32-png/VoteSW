@@ -167,11 +167,29 @@ function migrate(p) {
   }
   return false;
 }
+// ---------- מה מותר להציג ----------
+// resultsMode: 'reveal' – מוסתר עד לחיצה על "הצג תוצאות"; 'live' – מתעדכן במנות כל PUBLISH_SECONDS.
+// גם בממשק הניהול מוצגת רק התמונה ה"מפורסמת" (published), כדי שאי אפשר יהיה לקשר קול למצביע לפי תזמון.
+const PUBLISH_SECONDS = Number(process.env.RESULTS_DELAY_SECONDS || 5);
+const resultsVisible = (p) => (p.resultsMode || 'reveal') === 'live' || !!p.revealed;
+function publish(p) { p.published = { ...p.tally }; }
 function publicResults(p) {
-  const options = p.options.map((o) => ({ id: o.id, text: o.text, count: p.tally[o.id] || 0 }));
-  const total = options.reduce((a, o) => a + o.count, 0);
-  return { id: p.id, question: p.question, status: p.status, total, options };
+  const base = { id: p.id, question: p.question, status: p.status, resultsMode: p.resultsMode || 'reveal', revealed: !!p.revealed };
+  if (!resultsVisible(p)) {
+    return { ...base, hidden: true, total: p.participants.length, options: p.options.map((o) => ({ id: o.id, text: o.text, count: null })) };
+  }
+  const pub = p.published || {};
+  const options = p.options.map((o) => ({ id: o.id, text: o.text, count: pub[o.id] || 0 }));
+  return { ...base, hidden: false, total: options.reduce((a, o) => a + o.count, 0), options };
 }
+// פרסום במנות: כל כמה שניות, רק אם משהו השתנה
+setInterval(() => {
+  for (const p of db.polls) {
+    if (!resultsVisible(p)) continue;
+    if (JSON.stringify(p.published || {}) === JSON.stringify(p.tally)) continue;
+    publish(p); save(); broadcast(p); adminBroadcast(p);
+  }
+}, PUBLISH_SECONDS * 1000);
 
 // ---------- עדכונים חיים (SSE) ----------
 const streams = new Map(); // pollId -> Set(res)
@@ -295,6 +313,7 @@ app.post('/api/admin/polls', requireAdmin, (req, res) => {
   const options = (req.body.options || []).map((s) => String(s).trim().slice(0, 120)).filter(Boolean);
   const requireName = req.body.requireName !== false;
   const rotate = req.body.rotate !== false;
+  const resultsMode = req.body.resultsMode === 'live' ? 'live' : 'reveal';
   if (!question) return res.status(400).json({ error: 'חסרה שאלה' });
   if (options.length < 2) return res.status(400).json({ error: 'נדרשות לפחות 2 אפשרויות' });
   const p = {
@@ -304,6 +323,9 @@ app.post('/api/admin/polls', requireAdmin, (req, res) => {
     options: options.map((text) => ({ id: rid(4), text })),
     requireName,
     rotate,
+    resultsMode,
+    revealed: false,
+    published: {},
     secret: rid(16),
     status: 'open',
     createdAt: Date.now(),
@@ -324,6 +346,8 @@ app.get('/api/admin/polls/:id', requireAdmin, async (req, res) => {
     requireName: p.requireName,
     rotate: !!p.rotate,
     rotateSeconds: ROTATE_SECONDS,
+    publishSeconds: PUBLISH_SECONDS,
+    participantsCount: p.participants.length,
     createdAt: p.createdAt,
     voteUrl,
     displayUrl: `/display/${p.id}`,
@@ -338,7 +362,12 @@ app.patch('/api/admin/polls/:id', requireAdmin, (req, res) => {
   if (['open', 'closed'].includes(req.body.status)) p.status = req.body.status;
   if (typeof req.body.rotate === 'boolean') p.rotate = req.body.rotate;
   if (req.body.regenerateQr) { p.token = rid(16); p.secret = rid(16); } // ה־QR הישן מפסיק לעבוד
-  if (req.body.reset) { p.tally = {}; p.participants = []; }
+  if (['reveal', 'live'].includes(req.body.resultsMode)) { p.resultsMode = req.body.resultsMode; p.revealed = false; }
+  if (typeof req.body.revealed === 'boolean') {
+    p.revealed = req.body.revealed;
+    if (p.revealed) publish(p); // מציגים מיד את מה שהצביעו עד עכשיו
+  }
+  if (req.body.reset) { p.tally = {}; p.participants = []; p.published = {}; p.revealed = false; }
   save(); broadcast(p); adminBroadcast(p);
   res.json({ ok: true });
 });
