@@ -39,17 +39,22 @@
   .qrbar i{display:block;height:100%;background:var(--accent);width:100%}
   .toast{position:fixed;bottom:4vh;left:50%;transform:translate(-50%,30px);opacity:0;background:var(--panel);border:1px solid var(--line);padding:12px 24px;border-radius:99px;font-size:1.2rem;transition:.4s}
   .toast.show{opacity:1;transform:translate(-50%,0)}
+  body.hid .b .stat,body.hid .b .crown{visibility:hidden}
+  body.hid .b .fill{width:0!important}
+  body.hid .b .track{opacity:.45}
+  .hint{display:none;margin-top:1.2vh;font-size:clamp(1rem,min(1.8vw,3.4vh),1.8rem);font-weight:400;color:var(--warn)}
+  body.hid .hint{display:block}
   .fs{position:fixed;top:12px;left:12px;opacity:.15;padding:6px 10px}
   .fs:hover{opacity:1}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1><div class="live" id="live"><i></i><span>הצבעה חיה</span></div><div id="q"></div></h1>
+  <h1><div class="live" id="live"><i></i><span>הצבעה חיה</span></div><div id="q"></div><div class="hint">🙈 התוצאות מוסתרות ויוצגו בהמשך</div></h1>
   <div class="bars" id="bars"></div>
   <aside>
     <div class="donut"><svg viewBox="0 0 42 42" id="ring"></svg>
-      <div class="center"><div class="total" id="total">0</div><div class="muted">הצבעות</div></div></div>
+      <div class="center"><div class="total" id="total">0</div><div class="muted" id="totlbl">הצבעות</div></div></div>
     <div class="qrbox"><img id="qr" alt=""><div class="qrbar" id="qrbar" hidden><i></i></div><span>סרקו להצבעה</span></div>
   </aside>
 </div>
@@ -71,6 +76,9 @@ function render(d){
   $('q').textContent=d.question;document.title=d.question;
   $('live').className='live'+(d.status==='open'?'':' closed');
   $('live').querySelector('span').textContent=d.status==='open'?'הצבעה חיה':'ההצבעה נסגרה';
+  document.body.classList.toggle('hid',!!d.hidden);
+  $('totlbl').textContent=d.hidden?'הצביעו':'הצבעות';
+  if(d.hidden)d={...d,options:d.options.map(o=>({...o,count:0}))};
   const max=Math.max(...d.options.map(o=>o.count));
   if(!$('bars').children.length||$('bars').children.length!==d.options.length){
     $('bars').innerHTML=d.options.map((o,i)=>`<div class="b" data-id="${o.id}"><div class="lbl"><span>${esc(o.text)}<span class="crown">👑</span></span><span class="stat"><span class="pct">0%</span><span class="n">0</span></span></div><div class="track"><div class="fill" style="background:linear-gradient(90deg,${COLORS[i%8]}cc,${COLORS[i%8]})"></div></div></div>`).join('');
@@ -81,7 +89,7 @@ function render(d){
     el.querySelector('.n').textContent=o.count;el.querySelector('.pct').textContent=pct+'%';
     el.classList.toggle('leader',max>0&&o.count===max);
     const old=prev?.options.find(x=>x.id===o.id);
-    if(old&&o.count>old.count){el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),700)}
+    if(old&&!prev.hidden&&o.count>old.count){el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),700)}
   });
   // דונאט
   const C=2*Math.PI*15.9;let off=0;

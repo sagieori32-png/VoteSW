@@ -65,6 +65,9 @@
         <div id="opts"></div>
         <button class="ghost" id="addOpt" style="width:100%;margin-bottom:12px">+ אפשרות</button>
         <label class="row" style="flex-wrap:nowrap;align-items:flex-start;margin-bottom:8px"><input type="checkbox" id="reqName" checked> לחייב הזנת שם (לתיעוד מי הצביע. הבחירה עצמה נשארת חשאית)</label>
+        <p class="muted" style="margin:10px 0 6px">הצגת התוצאות</p>
+        <label class="row" style="flex-wrap:nowrap;align-items:flex-start;margin-bottom:6px"><input type="radio" name="rmode" value="reveal" checked> מוסתרות עד לחיצה על "הצג תוצאות"</label>
+        <label class="row" style="flex-wrap:nowrap;align-items:flex-start;margin-bottom:12px"><input type="radio" name="rmode" value="live"> חיות, מתעדכנות כל 5 שניות</label>
         <label class="row" style="flex-wrap:nowrap;align-items:flex-start;margin-bottom:14px"><input type="checkbox" id="rotate" checked> QR מתחלף כל כמה שניות (מונע הצבעה מרחוק)</label>
         <p class="err" id="createErr"></p>
         <button id="create" style="width:100%">יצירה והנפקת QR</button>
@@ -135,7 +138,7 @@ $('#addOpt').onclick=()=>addOpt();
 $('#create').onclick=async()=>{
   try{
     const options=[...document.querySelectorAll('#opts input')].map(i=>i.value);
-    const {id}=await api('/api/admin/polls',{method:'POST',body:{question:$('#q').value,options,requireName:$('#reqName').checked,rotate:$('#rotate').checked}});
+    const {id}=await api('/api/admin/polls',{method:'POST',body:{question:$('#q').value,options,requireName:$('#reqName').checked,rotate:$('#rotate').checked,resultsMode:document.querySelector('input[name=rmode]:checked').value}});
     $('#createErr').textContent='';resetForm();await loadList();loadDetail(id);
   }catch(e){$('#createErr').textContent=e.message}
 };
@@ -164,9 +167,16 @@ async function loadDetail(id,quiet){
     <div class="detail-grid" style="margin-top:20px">
       <div>
         <div class="row" style="gap:30px;margin-bottom:10px">
-          <div><div class="stat">${p.total}</div><div class="muted">הצבעות</div></div>
+          <div><div class="stat">${p.total}</div><div class="muted">${p.hidden?'הצביעו':'הצבעות'}</div></div>
+          <div class="muted" style="font-size:.9rem;max-width:420px">${p.resultsMode==='live'
+            ?`📡 תוצאות חיות, מתעדכנות במנות כל ${p.publishSeconds} שניות`
+            :p.revealed?'👁 התוצאות מוצגות (מתעדכנות כל '+p.publishSeconds+' שניות)':'🙈 התוצאות מוסתרות, גם במסך התצוגה וגם כאן'}</div>
         </div>
-        ${p.options.map((o,i)=>{const pct=p.total?Math.round(o.count/p.total*100):0;return`
+        <div class="row" style="margin-bottom:8px">
+          ${p.resultsMode==='reveal'?`<button id="reveal" ${p.revealed?'class="ghost"':''}>${p.revealed?'🙈 הסתרת התוצאות':'👁 הצג תוצאות'}</button>`:''}
+          <button class="ghost" id="rmode">${p.resultsMode==='live'?'מעבר להצגה בלחיצה':'מעבר לתוצאות חיות'}</button>
+        </div>
+        ${p.hidden?'<p class="muted">התוצאות יופיעו כאן אחרי לחיצה על "הצג תוצאות".</p>':p.options.map((o,i)=>{const pct=p.total?Math.round(o.count/p.total*100):0;return`
           <div class="bar"><div class="row" style="justify-content:space-between"><span>${esc(o.text)}</span><span class="muted">${o.count} · ${pct}%</span></div>
           <div class="track"><div class="fill" style="width:${o.count/max*100}%;background:${COLORS[i%8]}"></div></div></div>`}).join('')}
         <div class="row" style="margin-top:22px">
@@ -206,6 +216,8 @@ async function loadDetail(id,quiet){
     ${p.voters.length?'<button class="ghost" id="csv" style="margin-top:14px">ייצוא ל-CSV</button>':''}
   </div>`;
   const patch=b=>api('/api/admin/polls/'+id,{method:'PATCH',body:b}).then(()=>{loadList();loadDetail(id,true)});
+  if($('#reveal'))$('#reveal').onclick=()=>patch({revealed:!p.revealed});
+  $('#rmode').onclick=()=>patch({resultsMode:p.resultsMode==='live'?'reveal':'live'});
   $('#toggle').onclick=()=>patch({status:p.status==='open'?'closed':'open'});
   $('#regen').onclick=()=>confirm('להנפיק QR חדש? הקוד הישן יפסיק לעבוד.')&&patch({regenerateQr:true});
   $('#reset').onclick=()=>confirm('למחוק את כל הקולות בהצבעה הזו?')&&patch({reset:true});
